@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Smart Recruitment Management System</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; background: #f4f6f9; color: #333; }
+        .container { max-width: 900px; margin: auto; }
+        .card { background: #fff; padding: 20px; border-radius: 8px; margin-bottom: 20px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+        input, select, textarea, button { padding: 8px; margin: 5px 0; width: 100%; box-sizing: border-box; }
+        button { background: #2563eb; color: #fff; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; }
+        button:hover { background: #1d4ed8; }
+        .job-item { border-bottom: 1px solid #eee; padding: 10px 0; }
+        .hidden { display: none; }
+        .badge { padding: 3px 8px; background: #e0e7ff; color: #3730a3; border-radius: 4px; font-size: 12px; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>Smart Recruitment Management System</h1>
+
+    <div id="authSection" class="card">
+        <h3>Register / Login</h3>
+        <input id="regName" placeholder="Full Name (for Register)">
+        <input id="email" type="email" placeholder="Email">
+        <input id="password" type="password" placeholder="Password">
+        <select id="role">
+            <option value="CANDIDATE">CANDIDATE</option>
+            <option value="RECRUITER">RECRUITER</option>
+            <option value="ADMIN">ADMIN</option>
+        </select>
+        <button onclick="register()">Register</button>
+        <button onclick="login()" style="background:#059669;">Login</button>
+        <p id="authMsg"></p>
+    </div>
+
+    <div id="userBar" class="card hidden">
+        Logged in as: <strong id="currentUserInfo"></strong>
+        <button onclick="logout()" style="width:auto; background:#dc2626; float:right;">Logout</button>
+    </div>
+
+    <div id="recruiterPanel" class="card hidden">
+        <h3>Post a New Job</h3>
+        <input id="jobTitle" placeholder="Job Title">
+        <textarea id="jobDesc" placeholder="Job Description"></textarea>
+        <input id="jobLoc" placeholder="Location">
+        <input id="jobSalary" placeholder="Salary Range">
+        <button onclick="postJob()">Publish Job</button>
+    </div>
+
+    <div class="card">
+        <h3>Open Jobs</h3>
+        <div id="jobsList"></div>
+    </div>
+
+    <div id="applicationsPanel" class="card hidden">
+        <h3>My Applications</h3>
+        <div id="myAppsList"></div>
+    </div>
+</div>
+
+<script>
+    let authHeader = null;
+    let currentUser = null;
+
+    async function register() {
+        const res = await fetch('/api/auth/register', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                fullName: document.getElementById('regName').value,
+                email: document.getElementById('email').value,
+                password: document.getElementById('password').value,
+                role: document.getElementById('role').value
+            })
+        });
+        document.getElementById('authMsg').innerText = res.ok ? 'Registered! Now click Login.' : await res.text();
+    }
+
+    async function login() {
+        const email = document.getElementById('email').value;
+        const pass = document.getElementById('password').value;
+        authHeader = 'Basic ' + btoa(email + ':' + pass);
+        const res = await fetch('/api/auth/me', { headers: { 'Authorization': authHeader } });
+        if (!res.ok) {
+            document.getElementById('authMsg').innerText = 'Invalid credentials';
+            return;
+        }
+        currentUser = await res.json();
+        document.getElementById('authSection').classList.add('hidden');
+        document.getElementById('userBar').classList.remove('hidden');
+        document.getElementById('currentUserInfo').innerText = `${currentUser.fullName} (${currentUser.role})`;
+
+        if (currentUser.role === 'RECRUITER' || currentUser.role === 'ADMIN') {
+            document.getElementById('recruiterPanel').classList.remove('hidden');
+        }
+        if (currentUser.role === 'CANDIDATE') {
+            document.getElementById('applicationsPanel').classList.remove('hidden');
+            loadMyApplications();
+        }
+        loadJobs();
+    }
+
+    function logout() { location.reload(); }
+
+    async function loadJobs() {
+        const res = await fetch('/api/jobs');
+        const jobs = await res.json();
+        const container = document.getElementById('jobsList');
+        container.innerHTML = jobs.map(j => `
+            <div class="job-item">
+                <strong>${j.title}</strong> - ${j.location} (${j.salaryRange || 'Not disclosed'})<br>
+                <small>${j.description}</small><br>
+                ${currentUser && currentUser.role === 'CANDIDATE' ? `<button style="width:auto;margin-top:5px;" onclick="applyJob(${j.id})">Apply</button>` : ''}
+            </div>
+        `).join('') || '<p>No jobs posted yet.</p>';
+    }
+
+    async function postJob() {
+        await fetch('/api/jobs', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': authHeader },
+            body: JSON.stringify({
+                title: document.getElementById('jobTitle').value,
+                description: document.getElementById('jobDesc').value,
+                location: document.getElementById('jobLoc').value,
+                salaryRange: document.getElementById('jobSalary').value
+            })
+        });
+        loadJobs();
+    }
+
+    async function applyJob(jobId) {
+        const resumeUrl = prompt('Enter Resume URL (e.g., Google Drive / LinkedIn):', 'https://example.com/resume.pdf');
+        if (!resumeUrl) return;
+        await fetch(`/api/applications/apply/${jobId}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': authHeader },
+            body: JSON.stringify({ resumeUrl })
+        });
+        alert('Application submitted!');
+        loadMyApplications();
+    }
+
+    async function loadMyApplications() {
+        const res = await fetch('/api/applications/my', { headers: { 'Authorization': authHeader } });
+        const apps = await res.json();
+        document.getElementById('myAppsList').innerHTML = apps.map(a => `
+            <div class="job-item">
+                <strong>${a.job.title}</strong> — <span class="badge">${a.status}</span>
+            </div>
+        `).join('') || '<p>No applications yet.</p>';
+    }
+
+    loadJobs();
+</script>
+</body>
+</html>
